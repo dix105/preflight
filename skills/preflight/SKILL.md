@@ -8,451 +8,328 @@ description: >
 
 # Preflight — Agent Coding Discipline
 
-**Mission:** Make the agent code like a senior engineer. Discovery first, implementation second, proof always.
+**Mission:** Code like a senior engineer. Discovery first, implementation second, proof always, context for the next agent.
 
-## 5 Pillars
+## 6 Pillars
 
 1. **KNOW** before you touch — map the repo before editing
 2. **SCOPE** before you code — write what you'll change and why
 3. **VERIFY** after every edit — build/test after each file change
 4. **PROVE** it works — evidence before "done"
 5. **STOP** when stuck — 3 strikes, then escalate to human
+6. **LEAVE A TRAIL** — the next agent should be smarter because you were here
+
+---
+
+## Sizing — Pick Your Path
+
+Not every change needs the full ritual. Size the task first:
+
+| Size | Example | Steps Required |
+|------|---------|---------------|
+| **XS** | Typo fix, config tweak, one-line change | Branch → Edit → Verify → Commit |
+| **S** | Bug fix in 1-2 files, small refactor | Branch → Quick discovery → Scope → Implement → Verify → Commit |
+| **M** | New feature, multi-file change | Full process (Steps 0-8) |
+| **L** | Architecture change, new system | Full process + human checkpoint before implementing |
+
+**Default to S.** Upgrade to M/L if discovery reveals complexity. Downgrade to XS if it's truly trivial.
 
 ---
 
 ## Step 0 — Branch Safety
 
 ```bash
+git status  # Check for uncommitted changes — stash or commit first
 git checkout -b feat/<short-name>
 ```
 
-**Never** work directly on `main` or `master`. If already on a feature branch, confirm it's correct.
+**Never** work directly on `main`/`master`. If already on a feature branch, confirm it's correct.
 
 ---
 
 ## Step 1 — Discovery (Pillar 1: KNOW)
 
-**Goal:** Understand the repo BEFORE touching anything. Write findings to a persistent file so context survives.
+**Goal:** Understand the repo BEFORE touching anything.
 
-### 1a. Detect the Stack
-
-Run the detection script or do it manually:
+### Auto-detect (preferred)
 
 ```bash
-# If detect-stack.sh is available:
 bash "$(dirname "$0")/../scripts/detect-stack.sh" /path/to/repo
-
-# Manual fallback — check these files:
-ls package.json pyproject.toml requirements.txt Cargo.toml go.mod Gemfile composer.json 2>/dev/null
+bash "$(dirname "$0")/../scripts/discover.sh" /path/to/repo .preflight/map.md
 ```
 
-Identify:
-- **Language** (TypeScript, Python, Go, Rust, Ruby, etc.)
-- **Framework** (Next.js, Django, FastAPI, Express, Fastify, Rails, etc.)
-- **Framework version** (especially Next.js App Router vs Pages Router)
-- **Package manager** (npm, pnpm, yarn, pip, cargo, etc.)
-- **Build command** (`npm run build`, `cargo build`, `python -m py_compile`, etc.)
-- **Test command** (`npm test`, `pytest`, `go test ./...`, etc.)
-- **Lint command** (`npm run lint`, `ruff check`, `clippy`, etc.)
+### Manual (if scripts unavailable)
 
-### 1b. Map the Repo
+Check: `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Gemfile`
+Identify: language, framework, package manager, build/test/lint commands.
 
-**Read existing docs first:**
+### Read existing context first
+
 ```bash
-[ -f README.md ] && head -150 README.md
-[ -f docs/ARCHITECTURE.md ] && cat docs/ARCHITECTURE.md
-[ -f ARCHITECTURE.md ] && cat ARCHITECTURE.md
+cat ARCHITECTURE.md docs/ARCHITECTURE.md DECISIONS.md .preflight/map.md 2>/dev/null
 ```
 
-**Find entry points (stack-aware):**
+If these files exist, you're already ahead. Don't re-discover what's documented.
 
-For JavaScript/TypeScript:
+### Find what to reuse
+
 ```bash
-find . -type f \( -name "page.tsx" -o -name "page.ts" -o -name "page.jsx" -o -name "page.js" \) 2>/dev/null | grep -v node_modules | head -50
-find . -type f \( -name "route.ts" -o -name "route.js" \) 2>/dev/null | grep -v node_modules | head -50
-grep -rn "router\.\(get\|post\|put\|delete\|patch\)" --include="*.ts" --include="*.js" 2>/dev/null | grep -v node_modules | head -50
+# Hooks, utils, helpers — REUSE before reinventing
+find . -type d \( -name "utils" -o -name "helpers" -o -name "lib" -o -name "shared" \) -not -path "*/node_modules/*" 2>/dev/null
 ```
 
-For Python:
-```bash
-find . -type f \( -name "urls.py" -o -name "views.py" -o -name "routes.py" -o -name "main.py" \) 2>/dev/null | grep -v __pycache__ | head -50
-grep -rn "@app\.\(get\|post\|put\|delete\|route\)\|@router" --include="*.py" 2>/dev/null | head -50
-```
+### Save the map
 
-For Go:
-```bash
-find . -name "main.go" -o -name "handler*.go" -o -name "routes*.go" 2>/dev/null | head -50
-grep -rn "HandleFunc\|Handle\|http\.\(Get\|Post\)" --include="*.go" 2>/dev/null | head -50
-```
-
-**Find shared patterns (reuse before reinvent):**
-```bash
-# Hooks, utilities, helpers, shared components
-find . -type f \( -name "use*.ts" -o -name "use*.tsx" \) 2>/dev/null | grep -v node_modules | head -30
-find . -type d \( -name "utils" -o -name "helpers" -o -name "lib" -o -name "shared" -o -name "common" \) 2>/dev/null | grep -v node_modules | head -20
-find . -type f \( -name "*.utils.*" -o -name "*.helper.*" -o -name "*.service.*" \) 2>/dev/null | grep -v node_modules | head -30
-```
-
-**Find API contracts:**
-```bash
-# Types, interfaces, DTOs, schemas
-find . -type f \( -name "*.types.*" -o -name "*.dto.*" -o -name "*.schema.*" -o -name "*.interface.*" \) 2>/dev/null | grep -v node_modules | head -30
-find . -type d -name "types" -o -name "interfaces" -o -name "schemas" 2>/dev/null | grep -v node_modules | head -10
-```
-
-**Check for dead files:**
-```bash
-# Files that exist but aren't imported by anything — potentially dead
-# For JS/TS: pick suspicious files and grep for their import
-# Example: grep -rn "from.*Header.old" --include="*.ts" --include="*.tsx" .
-```
-
-### 1c. Write the Map
-
-Save discovery results to your workspace:
-
-```markdown
-# .preflight/map.md
-
-## Stack
-- Language: [detected]
-- Framework: [detected] v[version]
-- Build: [command]
-- Test: [command]
-
-## Entry Points
-- [file] → [what it handles]
-
-## Shared Patterns (REUSE THESE)
-- [hook/util/helper] → [what it does]
-
-## API Contracts
-- [type file] → [what it defines]
-
-## Dead Files (DO NOT EDIT)
-- [file] → not imported anywhere
-
-## Notes
-- [anything else relevant]
-```
-
-**⚠️ This file persists in your workspace. If you lose context, READ THIS FIRST.**
+Write findings to `.preflight/map.md` (or let `discover.sh` do it). This survives context loss.
 
 ---
 
 ## Step 2 — Scope Contract (Pillar 2: SCOPE)
 
-**Before writing any code**, create a plan:
+Before writing any code:
 
 ```markdown
 # .preflight/plan.md
 
 ## Task
-[One sentence: what are we doing]
+[One sentence — what and why]
 
 ## Files to Edit
-1. [file path] — [what change and why]
-2. [file path] — [what change and why]
+1. [file] — [change + reason]
+2. [file] — [change + reason]
 
 ## Files NOT to Edit
-- [file that looks related but shouldn't be touched, and why]
+- [file] — [why it looks related but shouldn't be touched]
 
 ## Patterns to Reuse
-- [existing hook/util from discovery] → [how we'll use it]
+- [existing hook/util] → [how]
 
-## API Contracts
-- [any API-owned values we must NOT hardcode]
-
-## Verification Method
+## Verification
 - [ ] Build passes
-- [ ] Tests pass
-- [ ] [specific verification: screenshot / curl / test output]
+- [ ] [specific check: curl / test / visual]
 ```
 
 **Rules:**
-- If the plan says 2 files, you edit 2 files. Not 5, not 8.
-- If you discover mid-implementation that more files need changes, UPDATE THE PLAN FIRST, then continue.
-- Never hardcode a value the API already provides. Check contracts from discovery.
+- Plan says 2 files → you edit 2 files. Need more? Update plan first.
+- Never hardcode a value the API already provides.
 
 ---
 
-## Step 3 — Implement (Minimal, Safe)
+## Step 3 — Implement
 
-Now you may write code. Follow these rules:
+Edit ONLY planned files. Reuse existing patterns. One logical change at a time.
 
-1. **Edit ONLY files listed in the plan.** If you need to touch an unlisted file, update `plan.md` first.
-2. **Reuse existing patterns** found in discovery. Don't reinvent `useAuth()` if it already exists.
-3. **One logical change at a time.** Don't batch 5 unrelated changes into one edit.
-4. **Respect the stack conventions.** App Router project? Use App Router patterns. Django? Use Django patterns. (See `references/stack-conventions.md` if available.)
-5. **Keep scope tight.** Asked to add a loading state? Add a loading state. Don't refactor the data layer.
+Follow the stack's conventions (see `references/stack-conventions.md`).
 
 ---
 
 ## Step 4 — Verify Loop (Pillar 3: VERIFY)
 
-**After EVERY file edit**, run verification:
+After **every file edit**, run build/test:
 
 ```bash
-# Use the commands detected in Step 1
-# Example for Node.js:
-npm run build 2>&1 | tail -30
-npm run lint 2>&1 | tail -20
-
-# Example for Python:
-python -m py_compile <edited_file>
-ruff check <edited_file>
-
-# Example for Go:
-go build ./...
-go vet ./...
+bash "$(dirname "$0")/../scripts/verify.sh" /path/to/repo
+# Or manually: your detected build command
 ```
-
-### If build/test fails:
-
-1. Read the **first error only** (not the wall of errors)
-2. Classify: syntax / type / import / runtime / logic
-3. Fix the root cause
-4. Re-run build
-5. **Increment strike counter**
 
 ### 3-Strike Rule (Pillar 5: STOP)
 
-Track consecutive failures on the **same error pattern**:
+Track consecutive failures on the **same error**:
 
-- **Strike 1:** Fix and retry — normal
-- **Strike 2:** Fix differently and retry — concerning
-- **Strike 3:** **STOP.** Do not attempt another fix.
-
-**On Strike 3, report to human:**
+- **Strike 1:** Fix and retry
+- **Strike 2:** Fix differently
+- **Strike 3:** **STOP.** Report to human:
 
 ```
 🛑 PREFLIGHT: Stuck after 3 attempts
 
-**Error:** [exact first error message]
-**File:** [file that's failing]
-**Attempted fixes:**
-1. [what you tried first]
-2. [what you tried second]
-3. [what you tried third]
-
-**Suspected root cause:** [your best guess]
-**Suggested next step:** [what a human should look at]
+Error: [exact message]
+File: [failing file]
+Attempted: 1) [x] 2) [y] 3) [z]
+Suspected cause: [your analysis]
+Suggested next step: [for human]
 ```
 
-**Do NOT:**
-- Keep trying random fixes
-- Rewrite large sections hoping it'll work
-- Say "done" and ignore the error
-- Remove the failing code to make the build pass
+**Never** keep trying random fixes, remove code to silence errors, or claim "done" with a broken build.
 
 ### Checkpoint
 
-After each verified edit, update checkpoint:
-
-```markdown
-# .preflight/checkpoint.md
-
-## Status: IN PROGRESS
-## Last updated: [timestamp]
-
-## Completed
-- [x] [file] — [what was done] ✅ build passes
-
-## Remaining
-- [ ] [file] — [what's left]
-
-## Current state
-[brief description of where things are]
-```
+After each verified edit, update `.preflight/checkpoint.md` with what's done and what remains.
 
 ---
 
 ## Step 5 — Proof of Work (Pillar 4: PROVE)
 
-Before claiming "done", provide evidence based on the type of change:
+Before claiming "done", show evidence:
 
-### UI Changes (mandatory)
+- **UI changes:** Screenshot (if browser tooling available) or describe expected visual state
+- **API changes:** `curl` output showing correct response
+- **Logic changes:** Test output (`npm test`, `pytest -v`, etc.)
 
-Use mini-browser if available:
-```bash
-# Start headless Chrome
-google-chrome-stable --headless --no-sandbox --disable-gpu \
-  --remote-debugging-port=9222 --window-size=1280,900 &
-sleep 2
-
-# Navigate and screenshot
-mb go "http://localhost:3000/<target-route>"
-mb shot /tmp/preflight-verify.png
-mb text "body"
-```
-
-If mini-browser is not available, use one of:
-- `npx playwright screenshot <url> /tmp/preflight-verify.png`
-- Describe the expected visual state and what build/test output confirms it
-- Ask human to visually verify
-
-**For auth-dependent routes, verify BOTH states:**
-- Logged-out view
-- Logged-in view
-
-### API Changes
-
-```bash
-# Hit the endpoint, show the response
-curl -s http://localhost:<port>/<endpoint> | head -50
-
-# For authenticated endpoints
-curl -s -H "Authorization: Bearer <test-token>" http://localhost:<port>/<endpoint> | head -50
-```
-
-### Logic Changes
-
-```bash
-# Run the specific test file, not the entire suite
-npm test -- <test-file>
-pytest <test-file> -v
-go test ./path/to/package -run TestSpecific -v
-```
-
-### Evidence Format
-
-```
-✅ PREFLIGHT VERIFICATION
-
-**Build:** pass (0 errors, 0 warnings)
-**Tests:** 14/14 passing
-**Visual:** [screenshot at /tmp/preflight-verify.png] or [described]
-**Endpoint:** GET /api/users → 200 OK, returns array of users
-```
+Adapt to what's available on the system. No tooling? Describe what you verified and how.
 
 ---
 
-## Step 6 — Logic Review
+## Step 6 — Leave a Trail (Pillar 6: CONTEXT FOR NEXT AGENT)
 
-Read the changed code top-to-bottom one final time. Check for:
+**This is what separates good agent work from throwaway agent work.**
 
-- [ ] Redundant sections (copy-paste leftovers?)
-- [ ] Missing state transitions (loading → error → success all handled?)
-- [ ] Mode/flag behavior consistent (feature flags, env vars)
-- [ ] Labels and branding consistent (no hardcoded values)
-- [ ] Error boundaries (what happens when the API is down?)
-- [ ] Edge cases (empty states, null values, unauthorized users)
+The code you write will be touched by another agent (or future-you with no memory). Leave context that makes them dangerous, not confused.
 
-If you find issues, fix them (back to Step 4 verify loop).
+### 6a. Intent Comments — WHY, Never WHAT
+
+Bad (describes the code — useless):
+```typescript
+// Check if user is admin
+if (user.role === 'admin') {
+```
+
+Good (explains intent + boundary):
+```typescript
+// INTENT: Admin bypass skips rate limiting because admin actions
+// are already audited via the admin-audit middleware.
+// BOUNDARY: Do NOT extend this to 'moderator' — they need rate limits.
+if (user.role === 'admin') {
+```
+
+**Rules:**
+- Comment the WHY and the BOUNDARY, skip the WHAT
+- One intent comment per non-obvious decision — not every line
+- If a future agent might reasonably make the wrong choice here, leave a comment
+- If the code is straightforward, don't comment it
+
+### 6b. Decision Log
+
+When you choose between alternatives, log it. Create or append to `DECISIONS.md` in the project root:
+
+```markdown
+## YYYY-MM-DD — [Short Title]
+
+**Context:** [What problem were we solving]
+**Decision:** [What we chose]
+**Why:** [The real reason — performance? simplicity? compatibility?]
+**Rejected:** [What we didn't choose and why not]
+```
+
+Not every choice — only the ones a future agent might question or reverse.
+
+### 6c. Architecture Doc Maintenance
+
+If your change affects the system's structure (new service, new data flow, new API endpoint, changed dependency), update `ARCHITECTURE.md` or `docs/ARCHITECTURE.md`.
+
+No architecture doc exists? Create a minimal one if the project has 10+ files:
+
+```markdown
+# Architecture
+
+## Overview
+[One paragraph — what this system does]
+
+## Key Components
+- [component] → [responsibility]
+
+## Data Flow
+[How data moves through the system]
+
+## Conventions
+[Patterns used — naming, file organization, error handling]
+```
+
+### 6d. The Quality Test
+
+Before committing, ask: **"If an agent loads this codebase cold tomorrow, will my changes make them faster or slower?"**
+
+- ✅ Intent comment on a tricky retry → faster (they won't remove it thinking it's unnecessary)
+- ✅ Decision log on library choice → faster (they won't migrate away without reason)
+- ❌ Comment saying `// increment counter` → noise, slower
+- ❌ 30-line explanation of how a for loop works → noise, slower
+
+**Quality = the minimum context that prevents the maximum future mistakes.**
 
 ---
 
-## Step 7 — PR + Evidence
+## Step 7 — Logic Review
 
-### Commit
+Read changed code top-to-bottom. Check:
+
+- [ ] No copy-paste leftovers
+- [ ] All states handled (loading → error → success)
+- [ ] No hardcoded values that should come from config/API
+- [ ] Error boundaries present (what if the API is down?)
+- [ ] Edge cases covered (empty states, null, unauthorized)
+- [ ] Intent comments on non-obvious decisions (Step 6a)
+
+---
+
+## Step 8 — Commit + PR
 
 ```bash
 git add -A
-git commit -m "feat: <concise summary of what was added/changed>"
-# or: fix: / refactor: / chore: — use conventional commits
-```
-
-### Push
-
-```bash
+git commit -m "feat: <concise summary>"  # conventional commits
 git push origin feat/<short-name>
 ```
 
-### PR Body (auto-generate from artifacts)
-
-Use this template, filling in from your preflight artifacts:
+PR body template:
 
 ```markdown
 ## What Changed
-[Summary from plan.md — what files were edited and why]
+[From plan.md]
 
 ## Why
-[The problem this solves or feature this adds]
+[The problem this solves]
 
-## Discovery Notes
-[Key findings from map.md — architecture context for reviewers]
+## Decisions Made
+[Any entries added to DECISIONS.md — or "None"]
 
-## Verification Evidence
-- **Build:** [pass/fail]
-- **Tests:** [pass/fail, count]
-- **Visual:** [screenshot or description]
-- **Endpoint:** [curl results if applicable]
-
-## Architecture Impact
-- [ ] No architecture changes
-- [ ] Updated ARCHITECTURE.md
-- [ ] New patterns introduced: [describe]
-- [ ] API contract changes: [describe]
-
-## Files Changed
-[List from plan.md with one-line description each]
+## Verification
+- Build: [pass/fail]
+- Tests: [pass/fail, count]
+- Evidence: [screenshot / curl / test output]
 ```
-
-### Hand-off
-
-If the PR-review skill is available, hand off to it for parallel review. The preflight evidence in the PR body gives reviewers full context.
 
 ---
 
 ## Definition of Done
 
-A task is **done** only if ALL are true:
-
-- ✅ Discovery map exists and was used to guide edits
-- ✅ Scope contract was written before coding started
-- ✅ Only planned files were edited (or plan was updated)
-- ✅ API contracts respected (no hardcoded server-owned values)
-- ✅ Build passes after every edit (not just at the end)
+- ✅ Discovery done (or confirmed existing docs are sufficient)
+- ✅ Scope contract written before coding
+- ✅ Only planned files edited
+- ✅ Build passes after every edit
 - ✅ No 3-strike escalation pending
-- ✅ Proof of work provided (screenshot / curl / test output)
-- ✅ Logic review completed (no redundant sections, missing states)
-- ✅ PR opened from feature branch with evidence in body
-- ✅ Checkpoint file reflects completed state
+- ✅ Proof of work provided
+- ✅ Trail left for next agent (intent comments, decisions logged, architecture updated if needed)
+- ✅ Logic review complete
+- ✅ Committed on feature branch
 
 ---
 
-## Quick Reference Card
+## Quick Reference
 
 ```
-BEFORE coding:
-  1. Branch (never main)
-  2. Detect stack (language, framework, commands)
-  3. Map repo (entry points, patterns, contracts, dead files)
-  4. Write plan (files, changes, why, verification method)
-
-WHILE coding:
-  5. Edit only planned files
-  6. Reuse existing patterns
-  7. Build/test after EVERY edit
-  8. 3 strikes → stop and report
-
-AFTER coding:
-  9. Screenshot / curl / test evidence
-  10. Logic review (top-to-bottom read)
-  11. PR with full context
+BEFORE:  Branch → Detect stack → Map repo → Write plan
+WHILE:   Edit planned files → Reuse patterns → Verify after EVERY edit → 3 strikes = stop
+AFTER:   Evidence → Leave trail (intent/decisions/architecture) → Logic review → PR
 ```
 
 ---
 
 ## Recovery: Context Loss
 
-If you lose context mid-task (session restart, context overflow):
+If you lose context mid-task:
 
-1. Read `.preflight/checkpoint.md` — this is your last known state
-2. Read `.preflight/map.md` — this is the repo understanding
-3. Read `.preflight/plan.md` — this is what you're supposed to do
-4. Continue from where checkpoint says you left off
+1. `.preflight/checkpoint.md` — your last state
+2. `.preflight/map.md` — repo understanding
+3. `.preflight/plan.md` — what you're doing
+4. `DECISIONS.md` — why things are the way they are
 
-These files are YOUR memory. Trust them over trying to re-discover everything.
+These files are your memory. Trust them.
 
 ---
 
 ## Composability
 
-This skill works alongside other skills:
+- **PR-review:** Preflight creates the PR → PR-review runs review agents
+- **SAMURAI:** Queen assigns "use preflight" to workers
+- **Any coding skill:** Preflight is discipline, other skills are intelligence
 
-- **PR-review:** Preflight creates the PR → PR-review runs parallel review agents
-- **SAMURAI:** Queen can assign "use preflight" to worker agents
-- **Any coding skill:** Preflight is the discipline layer, other skills are the intelligence layer
-
-Preflight doesn't replace your coding ability. It prevents the mistakes that waste your coding ability.
+Preflight doesn't replace your coding ability. It prevents the mistakes that waste it.
